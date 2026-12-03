@@ -92,8 +92,8 @@ INTENT_PATTERNS = [
     },
     {
         "intent": "cancel_subscription",
-        "patterns": [r"cancel.*subscri", r"remove.*subscri", r"stop.*subscri"],
-        "tool": None,
+        "patterns": [r"\bcancel\b", r"remove.*subscri", r"stop.*subscri"],
+        "tool": "__cancel_sub",
         "input": {},
         "priority": 70,
     },
@@ -128,6 +128,25 @@ INTENT_PATTERNS = [
 ]
 
 
+# Intents that change data, and phrasings that talk about a change without asking for it.
+# Deliberately conservative: skipping a real command is cheaper than an unwanted write.
+WRITE_INTENTS = {"create_account", "create_transaction", "cancel_subscription"}
+NOT_A_COMMAND = re.compile(
+    r"\b(what if|suppose|imagine|if i|should i|would i|how (?:do|can|would)|"
+    r"don[’']?t|do not|didn[’']?t|did not|never|thinking (?:about|of))\b"
+)
+
+CATEGORY_WORDS = {
+    "food": "Food", "transport": "Transport", "transportation": "Transport",
+    "utilities": "Utilities", "entertainment": "Entertainment", "shopping": "Shopping",
+}
+
+
+def _category_in(message: str) -> str | None:
+    words = re.findall(r"[a-z]+", message.lower())
+    return next((CATEGORY_WORDS[w] for w in words if w in CATEGORY_WORDS), None)
+
+
 def is_demo_mode(api_key: str) -> bool:
     """Check if we should use demo mode (no valid API key)."""
     if not api_key:
@@ -147,8 +166,11 @@ def detect_intent(message: str) -> dict | None:
     """
     lower = message.lower()
     scored_matches = []
+    commanding = not NOT_A_COMMAND.search(lower)
     
     for pattern_group in INTENT_PATTERNS:
+        if pattern_group["intent"] in WRITE_INTENTS and not commanding:
+            continue
         best_match_len = 0
         matched = False
         for pattern in pattern_group["patterns"]:
@@ -406,6 +428,40 @@ def _format_forecast(data: dict) -> str:
     return "\n".join(lines)
 
 
+async def _cancel_by_message(message: str, db: AsyncSession, user_id: str) -> tuple:
+    """Cancel only when the message names exactly one of the user's active subscriptions."""
+    listing = json.loads(await execute_tool("get_subscriptions", {"active_only": True}, db, user_id))
+    subs = listing.get("subscriptions", [])
+    named = [s for s in subs
+             if re.search(rf"(?<!\w){re.escape(s['name'].lower())}(?!\w)", message.lower())]
+    if len(named) != 1:
+        names = ", ".join(s["name"] for s in subs) or "none"
+        return f"Which one should I cancel? Name exactly one active subscription: {names}.", []
+
+    tool_input = {"subscription_id": named[0]["id"]}
+    result = json.loads(await execute_tool("cancel_subscription", tool_input, db, user_id))
+    log = [{"name": "cancel_subscription", "input": tool_input, "result": result}]
+    if not result.get("success"):
+        return f"❌ Couldn't cancel: {result.get('error', 'Unknown error')}", log
+    return f"✅ Cancelled {named[0]['name']}.", log
+
+
+async def _category_spending(category: str, time_range: dict, db: AsyncSession, user_id: str) -> tuple:
+    today = date.today()
+    tool_input = {
+        "category": category,
+        "type": "expense",
+        "date_from": time_range.get("date_from", (today - timedelta(days=30)).isoformat()),
+        "date_to": time_range.get("date_to", today.isoformat()),
+        "limit": 1000,
+    }
+    result = json.loads(await execute_tool("get_transactions", tool_input, db, user_id))
+    total = sum(t["amount"] for t in result.get("transactions", []))
+    text = (f"💸 {category} spending, {tool_input['date_from']} → {tool_input['date_to']}: "
+            f"${total:,.2f} across {result.get('count', 0)} transaction(s).")
+    return text, [{"name": "get_transactions", "input": tool_input, "result": result}]
+
+
 async def handle_demo_message(message: str, db: AsyncSession, user_id: str) -> tuple:
     """
     Handle a chat message in demo mode (no LLM).
@@ -445,6 +501,16 @@ async def handle_demo_message(message: str, db: AsyncSession, user_id: str) -> t
         tool_input["date_to"] = time_range["date_to"]
         if tool_name == "get_spending_summary":
             tool_input["period"] = time_range.get("period", "custom")
+
+    # ── Category questions: filter instead of answering with totals ──
+    category = _category_in(message)
+    if category and tool_name == "get_spending_summary":
+        return await _category_spending(category, time_range, db, user_id)
+    if category and tool_name == "get_transactions":
+        tool_input["category"] = category
+
+    if tool_name == "__cancel_sub":
+        return await _cancel_by_message(message, db, user_id)
 
     # ── Analytics-engine intents (not regular tools) ──
     if tool_name == "__anomalies":

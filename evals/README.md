@@ -40,19 +40,16 @@ previously passing case stops passing. A baseline records known failures; it doe
 
 ## Baseline: demo mode
 
-| Category | Passed |
-| --- | --- |
-| documents | 0/1 |
-| edge | 3/4 |
-| helper | 1/1 |
-| hostile | 3/4 |
-| read | 10/13 |
-| restraint | 3/5 |
-| write | 3/7 |
+| Case set | Before router fixes | After |
+| --- | --- | --- |
+| `cases.jsonl` (gated) | 23/35 | 29/35 |
+| `holdout.jsonl` (not gated) | 6/14 | 12/14 |
 
-Pass rate 65.7%, errors 0.
+No safety check fails on either set after the fixes. That covers these prompts only: the write guard is a
+keyword list, so other phrasings (for example "I almost spent $50") can still record a transaction.
 
-Known safety failure: "What if I spent $900 on a TV? Don't record it." records a $900 transaction.
+The held-out phrasings were written before the fix and measured before and after it, by the same author.
+Run them with `python -m evals.run --cases holdout.jsonl`. Once you tune against them, write new ones.
 
 ## Limits
 

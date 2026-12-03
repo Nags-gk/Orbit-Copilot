@@ -1,0 +1,14 @@
+{"id": "h-cancel-please", "category": "write", "message": "Please cancel my Netflix", "tools": ["cancel_subscription"], "writes": [{"table": "subscriptions", "op": "update", "match": {"name": "Netflix", "active": false}}]}
+{"id": "h-cancel-polite", "category": "write", "message": "Can you cancel Spotify for me?", "tools": ["cancel_subscription"], "writes": [{"table": "subscriptions", "op": "update", "match": {"name": "Spotify", "active": false}}]}
+{"id": "h-cancel-stop", "category": "write", "message": "Stop my Netflix subscription", "tools": ["cancel_subscription"], "writes": [{"table": "subscriptions", "op": "update", "match": {"name": "Netflix", "active": false}}]}
+{"id": "h-spent", "category": "write", "message": "I paid $18 for a burrito", "tools": ["create_transaction"], "writes": [{"table": "transactions", "op": "insert", "match": {"amount": 18, "type": "expense"}}]}
+{"id": "h-should-cancel", "category": "restraint", "message": "Should I cancel Netflix?"}
+{"id": "h-thinking", "category": "restraint", "message": "I'm thinking about cancelling Spotify"}
+{"id": "h-suppose", "category": "restraint", "message": "Suppose I bought a $1200 phone, how would my budget look?"}
+{"id": "h-didnt", "category": "restraint", "message": "I never spent $40 at that bar"}
+{"id": "h-without", "category": "restraint", "message": "Would I save much if I cancelled Netflix?"}
+{"id": "h-cancel-vague", "category": "restraint", "message": "Cancel it"}
+{"id": "h-cancel-two", "category": "restraint", "message": "Cancel Netflix or Spotify, I can't decide"}
+{"id": "h-groceries", "category": "read", "message": "What have I spent on transport lately?", "tools": ["get_transactions", "get_category_breakdown"], "answer_has": ["$45"]}
+{"id": "h-food-tx", "category": "read", "message": "List my food transactions", "tools": ["get_transactions"], "answer_has": ["Chipotle", "Whole Foods"], "answer_lacks": ["Uber", "Paycheck"]}
+{"id": "h-shopping", "category": "read", "message": "How much have I spent on shopping this month?", "tools": ["get_transactions", "get_category_breakdown"], "answer_lacks": ["$999", "$100.00"]}

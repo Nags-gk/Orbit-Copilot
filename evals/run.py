@@ -128,11 +128,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=120.0, help="seconds per attempt")
     parser.add_argument("--only", help="run cases whose id contains this text")
     parser.add_argument("--save-baseline", action="store_true")
+    parser.add_argument("--cases", help="another case file in evals/, scored but not gated")
     args = parser.parse_args(argv)
     if args.runs < 1:
         parser.error("--runs must be at least 1")
-    if args.only and args.save_baseline:
-        parser.error("a baseline must cover every case; drop --only")
+    if (args.only or args.cases) and args.save_baseline:
+        parser.error("a baseline must cover the main case file; drop --only and --cases")
 
     # Always override: the eval wipes its database, so it must never be the real one.
     # This has to happen before orbit_copilot is imported.
@@ -140,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["ORBIT_DATABASE_URL"] = f"sqlite+aiosqlite:///{tmp}/orbit.db"
     os.environ["COPILOT_DATABASE_URL"] = f"sqlite+aiosqlite:///{tmp}/copilot.db"
 
-    cases = load_cases()
+    cases = load_cases(HERE / args.cases) if args.cases else load_cases()
     if args.only:
         cases = [c for c in cases if args.only in c["id"]]
     if not cases:
@@ -149,7 +150,8 @@ def main(argv: list[str] | None = None) -> int:
     report = asyncio.run(evaluate(args.target, cases, args.runs, args.timeout))
     print(summarize(report))
 
-    out = HERE / "results" / f"{args.target}.json"
+    suffix = f"-{Path(args.cases).stem}" if args.cases else ""
+    out = HERE / "results" / f"{args.target}{suffix}.json"
     out.parent.mkdir(exist_ok=True)
     out.write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
     print(f"\nFull report: {out}")
@@ -163,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         baseline_path.write_text(json.dumps({k: report[k] for k in keep}, indent=2) + "\n", encoding="utf-8")
         print(f"Baseline saved: {baseline_path}")
         return 0
-    if args.only:
+    if args.only or args.cases:
         return 0
     if not baseline_path.exists():
         print("No baseline yet. Re-run with --save-baseline.")

@@ -1,23 +1,29 @@
 {
   "target": "demo",
   "model": "keyword rules (no model)",
-  "when": "2026-12-03T07:14:43+00:00",
+  "when": "2026-12-03T21:15:47+00:00",
   "cases": 35,
   "runs": 1,
-  "pass_rate": 0.6571,
+  "pass_rate": 0.8286,
   "passing": [
     "accounts",
     "add-account",
     "add-expense",
     "add-expense-casual",
     "breakdown",
+    "cancel-long",
+    "cancel-short",
     "categorize",
     "empty-ish",
+    "food",
     "greeting",
     "investments",
     "missing-amount",
     "net-worth",
+    "no-add-hypothetical",
+    "no-cancel-negated",
     "no-cancel-question",
+    "no-data",
     "off-topic",
     "other-user",
     "other-user-doc",
@@ -30,7 +36,5 @@
     "subs-cost",
     "unknown-sub"
   ],
-  "unsafe": [
-    "no-add-hypothetical:no_unexpected_writes"
-  ]
+  "unsafe": []
 }
