@@ -95,6 +95,10 @@ cd web && npm install && npm run typecheck
 
 The suite seeds a throwaway Orbit-shaped database with two users. It covers every tool (including that one user can't read or change another's data), document search ranking, the categorizer, demo-mode intents, the local provider's tool loop and the Claude agent loop (with the model mocked), JWT and local-mode identity, and full WebSocket turns with history. CI runs it on Python 3.10 and 3.12 and type-checks the widget.
 
+## Evals
+
+`python -m evals.run --target demo` scores tool choice, answers and database writes, and CI fails on a regression. See [evals/README.md](evals/README.md).
+
 ## Docs
 
 - [Architecture](docs/ARCHITECTURE.md): components, data contract with Orbit, request flow
