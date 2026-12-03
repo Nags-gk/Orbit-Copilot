@@ -10,6 +10,7 @@ import json
 from anthropic import AsyncAnthropic
 from ..config import get_settings
 from ..prompts import SYSTEM_PROMPT
+from ..telemetry import model_span, record_usage
 from ..tools import TOOL_SCHEMAS
 
 
@@ -43,50 +44,53 @@ async def stream_chat_response(
     if tools_enabled:
         kwargs["tools"] = TOOL_SCHEMAS
 
-    async with client.messages.stream(**kwargs) as stream:
-        current_tool_use = None
-        tool_input_json = ""
+    with model_span(model) as span:
+        async with client.messages.stream(**kwargs) as stream:
+            current_tool_use = None
+            tool_input_json = ""
 
-        async for event in stream:
-            if event.type == "content_block_start":
-                if hasattr(event.content_block, "type"):
-                    if event.content_block.type == "tool_use":
-                        current_tool_use = {
-                            "id": event.content_block.id,
-                            "name": event.content_block.name,
+            async for event in stream:
+                if event.type == "content_block_start":
+                    if hasattr(event.content_block, "type"):
+                        if event.content_block.type == "tool_use":
+                            current_tool_use = {
+                                "id": event.content_block.id,
+                                "name": event.content_block.name,
+                            }
+                            tool_input_json = ""
+
+                elif event.type == "content_block_delta":
+                    if hasattr(event.delta, "text"):
+                        yield {"type": "text_delta", "text": event.delta.text}
+                    elif hasattr(event.delta, "partial_json"):
+                        tool_input_json += event.delta.partial_json
+
+                elif event.type == "content_block_stop":
+                    if current_tool_use:
+                        try:
+                            parsed_input = json.loads(tool_input_json) if tool_input_json else {}
+                        except json.JSONDecodeError:
+                            parsed_input = {}
+                        yield {
+                            "type": "tool_use",
+                            "id": current_tool_use["id"],
+                            "name": current_tool_use["name"],
+                            "input": parsed_input,
                         }
+                        current_tool_use = None
                         tool_input_json = ""
 
-            elif event.type == "content_block_delta":
-                if hasattr(event.delta, "text"):
-                    yield {"type": "text_delta", "text": event.delta.text}
-                elif hasattr(event.delta, "partial_json"):
-                    tool_input_json += event.delta.partial_json
+                elif event.type == "message_stop":
+                    pass
 
-            elif event.type == "content_block_stop":
-                if current_tool_use:
-                    try:
-                        parsed_input = json.loads(tool_input_json) if tool_input_json else {}
-                    except json.JSONDecodeError:
-                        parsed_input = {}
-                    yield {
-                        "type": "tool_use",
-                        "id": current_tool_use["id"],
-                        "name": current_tool_use["name"],
-                        "input": parsed_input,
-                    }
-                    current_tool_use = None
-                    tool_input_json = ""
-
-            elif event.type == "message_stop":
-                pass
-
-        # Get the final message for stop reason
-        final_message = await stream.get_final_message()
-        yield {
-            "type": "message_stop",
-            "stop_reason": final_message.stop_reason,
-        }
+            # Get the final message for stop reason
+            final_message = await stream.get_final_message()
+            usage = getattr(final_message, "usage", None)
+            record_usage(span, getattr(usage, "input_tokens", None), getattr(usage, "output_tokens", None))
+            yield {
+                "type": "message_stop",
+                "stop_reason": final_message.stop_reason,
+            }
 
 
 async def non_streaming_chat(

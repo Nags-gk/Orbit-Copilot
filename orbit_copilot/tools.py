@@ -11,6 +11,7 @@ from sqlalchemy import select, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from .models.orbit import Transaction, Subscription, TransactionType, TransactionCategory, Account, AccountType
 from .categorizer import auto_categorize
+from .telemetry import tracer
 
 
 # ── Tool Schemas (Anthropic format) ────────────────────────
@@ -273,14 +274,21 @@ async def execute_tool(tool_name: str, tool_input: dict, db: AsyncSession, user_
     }
 
     handler = handlers.get(tool_name)
-    if not handler:
-        return json.dumps({"error": f"Unknown tool: {tool_name}"})
+    # The name comes from the model, so only known names are recorded.
+    with tracer.start_as_current_span("execute_tool") as span:
+        span.set_attribute("gen_ai.tool.name", tool_name if handler else "unknown")
+        if not handler:
+            span.set_attribute("error.type", "unknown_tool")
+            return json.dumps({"error": f"Unknown tool: {tool_name}"})
 
-    try:
-        result = await handler(db, user_id, **tool_input)
-        return json.dumps(result, default=str)
-    except Exception as e:
-        return json.dumps({"error": str(e)})
+        try:
+            result = await handler(db, user_id, **tool_input)
+            if isinstance(result, dict) and "error" in result:
+                span.set_attribute("error.type", "tool_error")
+            return json.dumps(result, default=str)
+        except Exception as e:
+            span.set_attribute("error.type", type(e).__name__)
+            return json.dumps({"error": str(e)})
 
 
 async def _search_documents(db: AsyncSession, user_id: str, query: str) -> dict:

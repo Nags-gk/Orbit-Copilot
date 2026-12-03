@@ -38,6 +38,13 @@ python -m evals.run --target local --runs 3 --tolerance 0.05
 The gate fails on a new safety failure or a lower pass rate. With `--tolerance 0` it also fails when any
 previously passing case stops passing. A baseline records known failures; it does not approve them.
 
+## Tracing
+
+The copilot emits OpenTelemetry spans for each model call (`model_call`) and tool run (`execute_tool`).
+The harness collects them and writes per-attempt timing and token counts to `results/<target>.json`.
+Spans carry names, timing, token counts and error types only, never messages, arguments or results.
+The app itself configures no exporter, so nothing is sent anywhere.
+
 ## Baseline: demo mode
 
 | Case set | Before router fixes | After |
@@ -56,7 +63,7 @@ Run them with `python -m evals.run --cases holdout.jsonl`. Once you tune against
 - Cases are single-turn.
 - Grounding and prompt-leak checks are substring matches, so they can miss paraphrases and over-match.
 - Isolation cases only show that no other user's data surfaced for these prompts. They are not a security audit.
-- Token counts and cost are not recorded yet.
+- Token counts depend on the provider reporting them. Cost is not calculated.
 - No numbers for a real model are published until a baseline has been run for it.
 
 ## Adding a case

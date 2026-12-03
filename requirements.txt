@@ -11,3 +11,4 @@ anthropic==0.52.0
 # openai<1.55.3 passes `proxies=` to httpx, which httpx 0.28 (needed by google-genai) removed.
 openai==1.82.0
 google-genai==1.20.0
+opentelemetry-api==1.45.3

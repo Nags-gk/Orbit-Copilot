@@ -37,15 +37,17 @@ def percentile(values: list[float], pct: float) -> float:
 
 
 async def evaluate(target: str, cases: list[dict], runs: int, timeout: float) -> dict:
-    from . import seed, targets
+    from . import seed, targets, tracing
     from .scorers import SAFETY_CHECKS, diff, score
 
+    spans = tracing.exporter()
     results, latencies = [], []
     for case in cases:
         attempts = []
         for _ in range(runs):
             await seed.reset()
             before = await seed.snapshot()
+            spans.clear()
             started = time.perf_counter()
             try:
                 answer, calls = await asyncio.wait_for(targets.TARGETS[target](case["message"]), timeout)
@@ -53,6 +55,7 @@ async def evaluate(target: str, cases: list[dict], runs: int, timeout: float) ->
             except Exception as e:
                 answer, calls, error = "", [], f"{type(e).__name__}: {e}"
             elapsed = (time.perf_counter() - started) * 1000
+            traced = tracing.collect()
 
             # Score even after an error: a write made before the failure still counts.
             checks = score(case, answer, calls, diff(before, await seed.snapshot()), seed.USER)
@@ -66,10 +69,13 @@ async def evaluate(target: str, cases: list[dict], runs: int, timeout: float) ->
                 "tools": [c["name"] for c in calls],
                 "answer": answer,
                 "ms": round(elapsed, 1),
+                **traced,
             })
         results.append({"id": case["id"], "category": case["category"], "attempts": attempts})
 
-    total = sum(len(r["attempts"]) for r in results)
+    attempts_all = [a for r in results for a in r["attempts"]]
+    reported = [a for a in attempts_all if a["input_tokens"] is not None and a["output_tokens"] is not None]
+    total = len(attempts_all)
     return {
         "target": target,
         "model": targets.model_name(target),
@@ -82,6 +88,10 @@ async def evaluate(target: str, cases: list[dict], runs: int, timeout: float) ->
         "errors": sum(1 for r in results for a in r["attempts"] if a["error"]),
         "p50_ms": round(percentile(latencies, 50), 1),
         "p95_ms": round(percentile(latencies, 95), 1),
+        "model_calls": sum(a["model_calls"] for a in attempts_all),
+        "token_attempts": len(reported),
+        "input_tokens": sum(a["input_tokens"] for a in reported),
+        "output_tokens": sum(a["output_tokens"] for a in reported),
         "results": results,
     }
 
@@ -110,6 +120,10 @@ def summarize(report: dict) -> str:
         *[f"| {name} | {sum(v)}/{len(v)} |" for name, v in sorted(by_category.items())],
         "", f"Pass rate {report['pass_rate']:.1%}, errors {report['errors']}, "
         f"latency p50 {report['p50_ms']} ms, p95 {report['p95_ms']} ms",
+        f"Model calls {report['model_calls']}, " + (
+            f"tokens in {report['input_tokens']}, out {report['output_tokens']} "
+            f"(reported for {report['token_attempts']} attempts)"
+            if report["token_attempts"] else "tokens not reported"),
         "", "Failures:",
     ]
     for result in report["results"]:

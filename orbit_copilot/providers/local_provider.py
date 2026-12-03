@@ -9,6 +9,7 @@ import json
 from ..tools import TOOL_SCHEMAS, execute_tool
 from .gemini_provider import GEMINI_SYSTEM_PROMPT as SYSTEM_PROMPT
 from ..config import get_settings
+from ..telemetry import model_span, record_usage
 from ..llm_utils import clean_json_response  # noqa: F401  (re-exported for callers)
 
 settings = get_settings()
@@ -82,7 +83,11 @@ async def local_chat_response(
             if openai_tools:
                 kwargs["tools"] = openai_tools
 
-            response = await client.chat.completions.create(**kwargs)
+            with model_span(settings.local_model_name) as span:
+                response = await client.chat.completions.create(**kwargs)
+                usage = getattr(response, "usage", None)
+                record_usage(span, getattr(usage, "prompt_tokens", None),
+                             getattr(usage, "completion_tokens", None))
             
         except Exception as e:
             return f"⚠️ Local AI connection error: {str(e)}. Please ensure your local engine (e.g. Ollama) is running at {settings.local_model_url}", []

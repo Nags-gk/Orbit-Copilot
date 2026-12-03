@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from ..tools import TOOL_SCHEMAS, execute_tool
 from ..config import get_settings
+from ..telemetry import model_span, record_usage
 
 
 # ── Convert Anthropic tool schemas to Gemini function declarations ──
@@ -114,15 +115,19 @@ async def gemini_chat_response(
     
     for _round in range(max_tool_rounds):
         try:
-            response = client.models.generate_content(
-                model="gemini-2.5-flash",
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=GEMINI_SYSTEM_PROMPT,
-                    tools=[gemini_tools],
-                    temperature=0.4,
-                ),
-            )
+            with model_span("gemini-2.5-flash") as span:
+                response = client.models.generate_content(
+                    model="gemini-2.5-flash",
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=GEMINI_SYSTEM_PROMPT,
+                        tools=[gemini_tools],
+                        temperature=0.4,
+                    ),
+                )
+                usage = getattr(response, "usage_metadata", None)
+                record_usage(span, getattr(usage, "prompt_token_count", None),
+                             getattr(usage, "candidates_token_count", None))
         except Exception as e:
             error_msg = str(e)
             if "429" in error_msg or "RESOURCE_EXHAUSTED" in error_msg:
